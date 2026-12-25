@@ -1,0 +1,43 @@
+# The compact worker becomes the outbox relay in this overlay.
+x-agent: &agent
+  image: orderflow:local
+  pull_policy: never
+  environment:
+    DATABASE_URL: postgresql://demo:demo_local@db:5432/orderflow
+    DB_POOL: "4"
+    AMQP_URL: amqp://demo:demo_local@rabbit:5672/%2F
+  depends_on:
+    rabbit:
+      condition: service_healthy
+    db:
+      condition: service_healthy
+  restart: unless-stopped
+services:
+  rabbit:
+    image: rabbitmq:4-alpine
+    hostname: orderflow-broker
+    environment:
+      RABBITMQ_DEFAULT_USER: demo
+      RABBITMQ_DEFAULT_PASS: demo_local
+      RABBITMQ_SERVER_ADDITIONAL_ERL_ARGS: "+S 2:2"
+    volumes:
+      - queue-data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD","rabbitmq-diagnostics","-q","ping"]
+      interval: 6s
+      timeout: 7s
+      retries: 25
+  worker:
+    <<: *agent
+    command: ["python","-m","orderflow.worker","relay"]
+  inventory:
+    <<: *agent
+    command: ["python","-m","orderflow.worker","inventory"]
+  payments:
+    <<: *agent
+    command: ["python","-m","orderflow.worker","payments"]
+  notifications:
+    <<: *agent
+    command: ["python","-m","orderflow.worker","notifications"]
+volumes:
+  queue-data:
